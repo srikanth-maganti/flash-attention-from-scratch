@@ -1,7 +1,45 @@
 import torch
 import triton 
 import triton.language as tl
+class TritonAttention(torch.autograd.Function):
+    
+    @staticmethod
+    def forward(ctx,Q,K,V,causal,softmax_scale):
+        BATCH_SIZE,NUM_HEADS,SEQ_LEN,HEAD_DIM=Q.shape
+        HEAD_DIM_Q,HEAD_DIM_K,HEAD_DIM_V=Q.shape[-1],K.shape[-1],V.shape[-1]
 
+        assert HEAD_DIM_K==HEAD_DIM_Q and HEAD_DIM_Q==HEAD_DIM_V
+
+        O=torch.empty_like(Q)
+
+        stage=3 if causal else 1
+
+        grid=lambda args(torch.cdiv(SEQ_LEN,args["BATCH_SIZE_Q"]),BATCH_SIZE*NUM_HEADS,1)
+        
+        M = torch.empty(
+            (BATCH_SIZE, NUM_HEADS, SEQ_LEN), device=Q.device, dtype=torch.float32
+        )
+
+
+        _attn_forward[grid](
+           Q=Q,
+           K=K,
+           V=V,
+           softmax_scale=softmax_scale,
+
+           M=M,
+           O=O,
+           stride_batch=Q.stride(0),
+           stride_head=Q.stride(1),
+           stride_seq=Q.stride(2),
+           stride_dim=Q.stride(3),
+           BATCH_SIZE=BATCH_SIZE,
+           NUM_HEADS=NUM_HEADS,
+           SEQ_LEN=SEQ_LEN,
+           HEAD_DIM=HEAD_DIM,
+           STAGE=stage,
+           
+        )
 
 def test_op(BATCH_SIZE,NUM_HEADS,SEQ_LEN,HEAD_DIM,causal,dtype=torch.float16):
     Q=(
